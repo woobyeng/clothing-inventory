@@ -1,4 +1,4 @@
-import * as api from './data.js';
+import * as api from './data.js?v=layout-1';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
