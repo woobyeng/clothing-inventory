@@ -54,10 +54,11 @@ async function list(db, table, columns, sort, ascending = true, tieBreak = 'id')
 
 export async function load() {
   const db = await connect();
-  const [stock, orders, photos] = await Promise.all([
+  const [stock, orders, photos, lowStockThreshold] = await Promise.all([
     list(db, 'stock', '*', 'product'),
     list(db, 'orders', '*,order_items(*)', 'created_at', false),
     list(db, 'product_photos', '*', 'product', true, 'product'),
+    loadThreshold(),
   ]);
   const paths = photos.flatMap(photo => photo.object_path ? [photo.object_path] : []);
   const signed = paths.length
@@ -68,7 +69,7 @@ export async function load() {
     photo.product,
     { ...photo, url: urls.get(photo.object_path) },
   ]));
-  return { stock, orders, photosByProduct };
+  return { stock, orders, photosByProduct, lowStockThreshold };
 }
 
 export async function stock(item, id, expected) {
@@ -161,6 +162,18 @@ export async function watchStock(onChange, onStatus) {
   const db = await connect();
   const channel = db.channel('inventory-stock')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock' }, onChange)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'inventory_settings' }, onChange)
     .subscribe(status => onStatus(status === 'SUBSCRIBED'));
   return () => db.removeChannel(channel);
+}
+
+export async function loadThreshold() {
+  const db = await connect();
+  const row = await checked(db.from('inventory_settings').select('low_stock_threshold').eq('id', 1).single());
+  return row.low_stock_threshold;
+}
+
+export async function saveThreshold(threshold) {
+  const db = await connect();
+  return checked(db.from('inventory_settings').update({ low_stock_threshold: threshold }).eq('id', 1).select('id').single());
 }

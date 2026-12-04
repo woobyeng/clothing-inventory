@@ -1,4 +1,4 @@
-# 의류 재고 관리
+# USS2, GAFH
 
 ## 로컬에서 실행
 
@@ -32,6 +32,8 @@ insert into public.staff(id, role) values
 
 ## 상품 사진과 테스트 재고
 
-새 Supabase 프로젝트에서는 schema.sql 다음에 product-photos.sql, register-stock.sql, realtime-stock.sql, disable-address-book.sql을 순서대로 실행합니다. 테스트 재고가 필요하면 seed-test-inventory.sql을 실행합니다. 이미 등록된 테스트 수량은 이 스크립트를 다시 실행해도 유지됩니다. 샘플 사진을 표시하려면 sample-tops.png와 sample-bottoms.png도 다른 웹 파일과 함께 배포합니다.
+새 Supabase 프로젝트에서는 schema.sql 다음에 product-photos.sql, register-stock.sql, realtime-stock.sql, disable-address-book.sql, inventory-settings.sql을 순서대로 실행합니다. 테스트 재고가 필요하면 seed-test-inventory.sql을 실행합니다. 이미 등록된 테스트 수량은 이 스크립트를 다시 실행해도 유지됩니다. 샘플 사진을 표시하려면 sample-tops.png와 sample-bottoms.png도 다른 웹 파일과 함께 배포합니다.
 
 관리자는 재고 등록 탭에서 상품명, 사이즈, 수량, 사진을 입력할 수 있습니다. PC에서는 파일 탐색기를, 모바일에서는 갤러리 또는 카메라를 이용합니다. 기존 사진은 같은 탭의 상품 사진 등록·변경에서 교체할 수 있습니다. 상품에 등록한 사진은 모든 사이즈에 표시됩니다.
+
+관리자와 총관리자는 설정에서 부족 재고 기준을 바꿀 수 있습니다. 기본값은 3개이며, 기준 이하인 모든 사이즈별 재고에 경고가 표시됩니다.

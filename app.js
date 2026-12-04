@@ -1,8 +1,8 @@
-import * as api from './data.js?v=layout-1';
+import * as api from './data.js?v=gray-1';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
-const tabs = { stock: '재고', register: '재고 등록', orders: '배송 요청' };
+const tabs = { stock: '재고', register: '재고 등록', orders: '배송 요청', settings: '설정' };
 const statuses = { pending: '배송 대기', shipped: '발송 완료', cancelled: '취소' };
 const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' });
 const cart = new Map();
@@ -19,6 +19,7 @@ const iconPaths = {
   register: '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 4V2m8 2V2m-4 7v6m-3-3h6"/>',
   orders: '<path d="M3 5h12v12H3zm12 5h3l3 3v4h-6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
+  settings: '<path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.4" fill="var(--surface)"/><circle cx="16" cy="17" r="2.4" fill="var(--surface)"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
 };
 function icon(name) {
@@ -133,9 +134,15 @@ function previewPhoto(input) {
   caption.textContent = file.name;
 }
 
+function stockQuantity(quantity) {
+  const low = quantity <= data.lowStockThreshold;
+  const value = quantity === 0 ? '품절' : quantity.toLocaleString('ko-KR') + '개';
+  return `<span class="stock-count${low ? ' low-stock' : ''}">${value}${low ? '<span class="stock-alert" aria-hidden="true">!</span><span class="visually-hidden"> 재고 부족</span>' : ''}</span>`;
+}
+
 function stockRows() {
   const rows = data.stock.filter(row => (row.product + ' ' + row.size).toLowerCase().includes(search.toLowerCase()));
-  return rows.map(row => `<tr><td><div class="product-cell">${productPhoto(row.product)}<span>${safe(row.product)}</span></div></td><td><span class="size-chip">${safe(row.size)}</span></td><td><span class="stock-count ${row.quantity === 0 ? 'out-of-stock' : ''}">${row.quantity === 0 ? '품절' : row.quantity.toLocaleString('ko-KR') + '개'}</span></td>
+  return rows.map(row => `<tr><td><div class="product-cell">${productPhoto(row.product)}<span>${safe(row.product)}</span></div></td><td><span class="size-chip">${safe(row.size)}</span></td><td>${stockQuantity(row.quantity)}</td>
     <td>${admin() ? `<button data-edit="${row.id}">수정</button>` : `<button data-add="${row.id}" ${row.quantity <= (cart.get(row.id) ?? 0) ? 'disabled' : ''}>담기</button>`}</td></tr>`).join('') || '<tr><td colspan="4">검색 결과가 없습니다.</td></tr>';
 }
 
@@ -160,6 +167,15 @@ function ordersView() {
     <time datetime="${safe(order.created_at)}">${date.format(new Date(order.created_at))}</time></div>${addressText(order)}
     <ul>${order.order_items.map(line => `<li>${safe(line.product)} / ${safe(line.size)} · ${line.quantity}개</li>`).join('')}</ul></article>`).join('') || '<p>배송 요청이 없습니다.</p>'}</section>`;
 }
+function settingsView() {
+  return `<h1>설정</h1><section class="panel registration-panel"><h2>부족 재고 표시</h2>
+    <form data-form="settings">
+      ${field('부족 재고 기준 (개)', 'threshold', 'type="number" min="0" max="1000000" step="1" required inputmode="numeric"', data.lowStockThreshold)}
+      <p class="muted">사이즈별 남은 재고가 기준 이하이면 빨간색과 느낌표로 표시합니다.</p>
+      <button class="primary">저장</button>
+    </form></section>`;
+}
+
 function renderCartButton() {
   const button = $('#cart-button');
   const count = [...cart.values()].reduce((total, quantity) => total + quantity, 0);
@@ -197,13 +213,14 @@ async function syncStock() {
   stockDirty = false;
   stockSyncInFlight = true;
   try {
-    const rows = await api.loadStock();
+    const [rows, threshold] = await Promise.all([api.loadStock(), api.loadThreshold()]);
     if (user !== sessionUser) return;
     if (busy || data !== currentData) {
       queueStockSync();
       return;
     }
     data.stock = rows;
+    data.lowStockThreshold = threshold;
     const table = $('#stock-rows');
     if (table) table.innerHTML = stockRows();
     const summary = $('#stock-summary');
@@ -243,7 +260,7 @@ function render() {
   $('#account').innerHTML = user ? `<span class="account-role">${user.role === 'owner' ? '총관리자' : admin() ? '관리자' : '직원'}</span> <button data-logout>로그아웃</button>` : '';
   $('#nav').innerHTML = user ? Object.entries(tabs).filter(([key]) => ['stock', 'orders'].includes(key) || admin()).map(([key,label]) =>
     `<button data-tab="${key}" ${tab === key ? 'aria-current="page"' : ''}>${icon(key)}${label}</button>`).join('') : '';
-  view.innerHTML = user ? data ? {stock:stockView,register:registrationView,orders:ordersView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
+  view.innerHTML = user ? data ? {stock:stockView,register:registrationView,orders:ordersView,settings:settingsView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
   renderCartButton();
   if (data) syncCartAvailability();
 }
@@ -344,6 +361,15 @@ document.addEventListener('click', event => {
 });
 
 const forms = {
+  async settings(fields) {
+    const threshold = Number(fields.threshold);
+    if (!admin() || !Number.isInteger(threshold) || threshold < 0 || threshold > 1000000) {
+      throw new Error('부족 재고 기준은 0~1,000,000 사이의 정수로 입력해 주세요.');
+    }
+    await api.saveThreshold(threshold);
+    data.lowStockThreshold = threshold;
+    notify('부족 재고 기준을 저장했습니다.');
+  },
   async login(fields) { user = await api.login(fields.email, fields.password); render(); await refresh(); await startStockWatch(); },
   search(fields) { search = fields.search; render(); $('#view [name="search"]').focus(); },
   async stock(fields) {
