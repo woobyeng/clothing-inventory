@@ -38,15 +38,38 @@ function cartView() {
     ? `<ul class="cart">${lines}</ul><form data-form="submit">${addressFields(shipping)}<button class="primary">요청 확정</button></form>`
     : '<p>배송할 상품을 담아 주세요.</p>'}</section>`;
 }
+function productPhoto(product) {
+  const photo = data.photosByProduct.get(product);
+  if (photo?.url) return `<img class="product-photo" src="${safe(photo.url)}" alt="${safe(product)} 사진" loading="lazy" decoding="async">`;
+  if (photo?.sample_sheet) {
+    const x = (photo.sample_slot % 5) * 25;
+    const y = Math.floor(photo.sample_slot / 5) * 100;
+    return `<span class="product-photo sample-${photo.sample_sheet}" role="img" aria-label="${safe(product)} 샘플 사진" style="background-position:${x}% ${y}%"></span>`;
+  }
+  return '';
+}
+
+function photoForm() {
+  const products = [...new Set(data.stock.map(row => row.product))];
+  if (!products.length) return '';
+  return `<details class="panel"><summary>상품 사진 등록·변경</summary>
+    <form data-form="photo" class="photo-form">
+      <label>상품<select name="product" required>
+        ${products.map(product => `<option value="${safe(product)}">${safe(product)}</option>`).join('')}
+      </select></label>
+      <label>사진<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+      <button class="primary">사진 저장</button>
+    </form></details>`;
+}
 function stockView() {
   const rows = data.stock.filter(row => (row.product + ' ' + row.size).toLowerCase().includes(search.toLowerCase()));
   return `<h1>재고</h1>${admin() ? `<section class="panel"><h2>재고 등록</h2><form data-form="stock" class="row-form">
     ${field('상품명','product','required maxlength="100"')}${field('사이즈','size','required maxlength="30"')}
-    ${field('재고 수량','quantity','type="number" min="0" max="1000000" required')}<button class="primary">등록</button></form></section>` : ''}
+    ${field('재고 수량','quantity','type="number" min="0" max="1000000" required')}<button class="primary">등록</button></form></section>${photoForm()}` : ''}
     ${!admin() && cart.size ? `<p class="cart-shortcut"><a href="#request-form">배송 요청으로 이동 (${cart.size}개 항목)</a></p>` : ''}<div class="${admin() ? '' : 'grid'}"><section class="panel">
     <form class="actions" data-form="search">${field('상품 검색','search','type="search"',search)}<button>검색</button></form>
     <div class="table-wrap"><table><thead><tr><th>상품</th><th>사이즈</th><th>재고</th><th>${admin() ? '수정' : '선택'}</th></tr></thead><tbody>
-    ${rows.map(row => `<tr><td>${safe(row.product)}</td><td>${safe(row.size)}</td><td>${row.quantity}</td>
+    ${rows.map(row => `<tr><td><div class="product-cell">${productPhoto(row.product)}<span>${safe(row.product)}</span></div></td><td>${safe(row.size)}</td><td>${row.quantity}</td>
     <td>${admin() ? `<button data-edit="${row.id}">수정</button>` : `<button data-add="${row.id}" ${row.quantity <= (cart.get(row.id) ?? 0) ? 'disabled' : ''}>담기</button>`}</td></tr>`).join('') || '<tr><td colspan="4">검색 결과가 없습니다.</td></tr>'}
     </tbody></table></div></section>${admin() ? '' : cartView()}</div>`;
 }
@@ -148,6 +171,7 @@ const forms = {
   async login(fields) { user = await api.login(fields.email, fields.password); render(); await refresh(); },
   search(fields) { search = fields.search; render(); $('#view [name="search"]').focus(); },
   async stock(fields) { await api.stock({...fields,quantity:Number(fields.quantity)}); await refresh(); notify('재고를 등록했습니다.'); },
+  async photo(fields) { await api.savePhoto(fields.product, fields.photo); await refresh(); notify('상품 사진을 저장했습니다.'); },
   async address(fields) { await api.address(fields); await refresh(); notify('배송지를 등록했습니다.'); },
   async submit(fields) {
     const quantities = [...view.querySelectorAll('[data-qty]')];
@@ -165,7 +189,7 @@ document.addEventListener('submit', event => {
   event.preventDefault();
   const form = event.target;
   const name = form.dataset.form;
-  const fields = Object.fromEntries(Object.entries(values(form)).map(([key,value]) => [key,key === 'password' ? value : value.trim()]));
+  const fields = Object.fromEntries(Object.entries(values(form)).map(([key,value]) => [key,key === 'password' || typeof value !== 'string' ? value : value.trim()]));
   void run(async () => {
     const button = form.querySelector('button');
     button.disabled = true;
@@ -178,6 +202,8 @@ document.addEventListener('submit', event => {
 
 render();
 void run(async () => { user = await api.restore(); if (user) { render(); await refresh(); } });
+
+
 
 
 

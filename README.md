@@ -29,3 +29,9 @@ insert into public.staff(id, role) values
 
 
 
+
+## 상품 사진과 테스트 재고
+
+새 Supabase 프로젝트에서는 schema.sql 다음에 product-photos.sql도 실행합니다. 테스트 재고가 필요하면 seed-test-inventory.sql을 실행합니다. 이미 등록된 테스트 수량은 이 스크립트를 다시 실행해도 유지됩니다. 샘플 사진을 표시하려면 sample-tops.png와 sample-bottoms.png도 다른 웹 파일과 함께 배포합니다.
+
+관리자는 재고 등록 후 재고 화면의 상품 사진 등록·변경을 펼쳐 상품을 선택하고 5MB 이하 JPG, PNG 또는 WebP 파일을 올릴 수 있습니다. 상품에 등록한 사진은 모든 사이즈에 표시됩니다.
