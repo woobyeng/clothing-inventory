@@ -157,3 +157,16 @@ export async function registerStock(item, file) {
     p_product: item.product, p_size: item.size, p_quantity: item.quantity, p_photo_path: photoPath,
   }));
 }
+
+export async function loadStock() {
+  const db = await connect();
+  return list(db, 'stock', '*', 'product');
+}
+
+export async function watchStock(onChange, onStatus) {
+  const db = await connect();
+  const channel = db.channel('inventory-stock')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock' }, onChange)
+    .subscribe(status => onStatus(status === 'SUBSCRIBED'));
+  return () => db.removeChannel(channel);
+}

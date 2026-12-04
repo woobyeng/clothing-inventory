@@ -10,6 +10,13 @@
   <p id="message" role="status" aria-live="polite" hidden></p>
   <section id="view"></section>
 </main>
+<button id="cart-button" class="cart-button" type="button" data-open-cart aria-label="배송 요청으로 이동" hidden>
+  <svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M2 3h2l2.4 11.5a2 2 0 0 0 2 1.5h9.7a2 2 0 0 0 2-1.6L22 7H5"/>
+    <circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/>
+  </svg>
+  <span id="cart-count" aria-hidden="true"></span>
+</button>
 <script src="./config.js"></script>
 <script type="module" src="./app.js"></script>
 </html>
