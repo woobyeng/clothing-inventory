@@ -2,7 +2,7 @@ import * as api from './data.js';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
-const tabs = { stock: '재고', register: '재고 등록', orders: '배송 요청', addresses: '배송지' };
+const tabs = { stock: '재고', register: '재고 등록', orders: '배송 요청' };
 const statuses = { pending: '배송 대기', shipped: '발송 완료', cancelled: '취소' };
 const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' });
 const cart = new Map();
@@ -13,6 +13,25 @@ let tab = 'stock', filter = 'all', search = '', shipping = {};
 const admin = () => ['owner', 'admin'].includes(user?.role);
 const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const values = form => Object.fromEntries(new FormData(form));
+
+const iconPaths = {
+  stock: '<path d="M3 7l9-4 9 4v10l-9 4-9-4V7zm0 0l9 4 9-4m-9 4v10M7.5 5l9 4"/>',
+  register: '<rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8 4V2m8 2V2m-4 7v6m-3-3h6"/>',
+  orders: '<path d="M3 5h12v12H3zm12 5h3l3 3v4h-6"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+};
+function icon(name) {
+  return `<svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]}</svg>`;
+}
+function stockSummary() {
+  const values = [
+    ['상품 종류', new Set(data.stock.map(row => row.product)).size],
+    ['재고 항목', data.stock.length],
+    ['총 재고', data.stock.reduce((sum, row) => sum + row.quantity, 0)],
+  ];
+  return values.map(([label, count]) => `<div><dt>${label}</dt><dd>${count.toLocaleString('ko-KR')}</dd></div>`).join('');
+}
 
 function field(label, name, attributes = '', value = '') {
   return `<label>${label}<input name="${name}" ${attributes} value="${safe(value)}"></label>`;
@@ -25,7 +44,7 @@ function addressFields(address = {}) {
 const addressText = row => `<div class="details">${safe(row.phone)} · ${safe(row.address)}</div>`;
 
 function signInView() {
-  return `<section class="panel login"><h1>로그인</h1>${!api.configured
+  return `<section class="panel login"><div class="login-icon">${icon('stock')}</div><h1>로그인</h1>${!api.configured
     ? '<p>로그인하려면 Supabase 연결을 완료해 주세요.</p>'
     : `<form data-form="login">${field('이메일','email','type="email" required autocomplete="username"')}${field('비밀번호','password','type="password" required autocomplete="current-password"')}<button class="primary">로그인</button></form>`}</section>`;
 }
@@ -116,14 +135,15 @@ function previewPhoto(input) {
 
 function stockRows() {
   const rows = data.stock.filter(row => (row.product + ' ' + row.size).toLowerCase().includes(search.toLowerCase()));
-  return rows.map(row => `<tr><td><div class="product-cell">${productPhoto(row.product)}<span>${safe(row.product)}</span></div></td><td>${safe(row.size)}</td><td>${row.quantity}</td>
+  return rows.map(row => `<tr><td><div class="product-cell">${productPhoto(row.product)}<span>${safe(row.product)}</span></div></td><td><span class="size-chip">${safe(row.size)}</span></td><td><span class="stock-count ${row.quantity === 0 ? 'out-of-stock' : ''}">${row.quantity === 0 ? '품절' : row.quantity.toLocaleString('ko-KR') + '개'}</span></td>
     <td>${admin() ? `<button data-edit="${row.id}">수정</button>` : `<button data-add="${row.id}" ${row.quantity <= (cart.get(row.id) ?? 0) ? 'disabled' : ''}>담기</button>`}</td></tr>`).join('') || '<tr><td colspan="4">검색 결과가 없습니다.</td></tr>';
 }
 
 function stockView() {
-  return `<h1>재고</h1>
+  return `<div class="page-heading"><h1>재고</h1>${admin() ? `<button class="primary" data-tab="register">${icon('plus')}재고 등록</button>` : ''}</div>
+    ${admin() ? `<dl class="stock-summary" id="stock-summary">${stockSummary()}</dl>` : ''}
     <div class="${admin() ? '' : 'grid'}"><section class="panel">
-    <form class="actions" data-form="search">${field('상품 검색','search','type="search"',search)}<button>검색</button></form>
+    <form class="search-form" data-form="search"><label class="search-box">${icon('search')}<span class="visually-hidden">상품 검색</span><input name="search" type="search" value="${safe(search)}" placeholder="상품명 또는 사이즈 검색"></label><button>검색</button></form>
     <div class="table-wrap"><table><thead><tr><th>상품</th><th>사이즈</th><th>재고</th><th>${admin() ? '수정' : '선택'}</th></tr></thead><tbody id="stock-rows">
     ${stockRows()}
     </tbody></table></div></section>${admin() ? '' : cartView()}</div>`;
@@ -136,14 +156,9 @@ function ordersView() {
     ${admin() ? '<button class="primary" data-finish="shipped" disabled>선택 발송 완료</button><button data-finish="cancelled" disabled>선택 취소</button>' : ''}</div>
     ${rows.map(order => `<article class="order details"><div class="actions">
     ${admin() && order.status === 'pending' ? `<input type="checkbox" data-select="${order.id}" aria-label="${safe(order.recipient)} 요청 선택">` : ''}
-    <strong>${safe(order.recipient)}</strong><span class="status">${statuses[order.status]}</span>
+    <strong>${safe(order.recipient)}</strong><span class="status status-${order.status}">${statuses[order.status]}</span>
     <time datetime="${safe(order.created_at)}">${date.format(new Date(order.created_at))}</time></div>${addressText(order)}
     <ul>${order.order_items.map(line => `<li>${safe(line.product)} / ${safe(line.size)} · ${line.quantity}개</li>`).join('')}</ul></article>`).join('') || '<p>배송 요청이 없습니다.</p>'}</section>`;
-}
-function addressesView() {
-  return `<h1>배송지</h1><div class="grid"><section class="panel"><h2>등록한 배송지</h2>
-    ${data.addresses.map(row => `<article class="order"><strong>${safe(row.recipient)}</strong>${addressText(row)}</article>`).join('') || '<p>등록한 배송지가 없습니다.</p>'}</section>
-    <section class="panel"><h2>배송지 등록</h2><form data-form="address">${addressFields()}<button class="primary">등록</button></form></section></div>`;
 }
 function renderCartButton() {
   const button = $('#cart-button');
@@ -191,6 +206,8 @@ async function syncStock() {
     data.stock = rows;
     const table = $('#stock-rows');
     if (table) table.innerHTML = stockRows();
+    const summary = $('#stock-summary');
+    if (summary) summary.innerHTML = stockSummary();
     syncCartAvailability();
   } catch {
     if (user === sessionUser) stockOnline = false;
@@ -223,10 +240,10 @@ setInterval(() => {
 
 function render() {
   clearPreview();
-  $('#account').innerHTML = user ? `${user.role === 'owner' ? '총관리자' : admin() ? '관리자' : '직원'} <button data-logout>로그아웃</button>` : '';
+  $('#account').innerHTML = user ? `<span class="account-role">${user.role === 'owner' ? '총관리자' : admin() ? '관리자' : '직원'}</span> <button data-logout>로그아웃</button>` : '';
   $('#nav').innerHTML = user ? Object.entries(tabs).filter(([key]) => ['stock', 'orders'].includes(key) || admin()).map(([key,label]) =>
-    `<button data-tab="${key}" ${tab === key ? 'aria-current="page"' : ''}>${label}</button>`).join('') : '';
-  view.innerHTML = user ? data ? {stock:stockView,register:registrationView,orders:ordersView,addresses:addressesView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
+    `<button data-tab="${key}" ${tab === key ? 'aria-current="page"' : ''}>${icon(key)}${label}</button>`).join('') : '';
+  view.innerHTML = user ? data ? {stock:stockView,register:registrationView,orders:ordersView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
   renderCartButton();
   if (data) syncCartAvailability();
 }
@@ -237,7 +254,7 @@ function notify(text = '', error = false) {
   message.classList.toggle('error', error);
 }
 async function refresh() {
-  data = await api.load(user);
+  data = await api.load();
   selected.clear();
   render();
 }
@@ -338,7 +355,6 @@ const forms = {
     notify('재고를 등록했습니다.');
   },
   async photo(fields) { await api.savePhoto(fields.product, fields.photo); await refresh(); notify('상품 사진을 저장했습니다.'); },
-  async address(fields) { await api.address(fields); await refresh(); notify('배송지를 등록했습니다.'); },
   async submit(fields) {
     const quantities = [...view.querySelectorAll('[data-qty]')];
     if (quantities.some(input => !input.reportValidity() || !input.value)) throw new Error('배송 수량을 확인해 주세요.');
@@ -377,10 +393,3 @@ document.addEventListener('submit', event => {
 
 render();
 void run(async () => { user = await api.restore(); if (user) { render(); await refresh(); await startStockWatch(); } });
-
-
-
-
-
-
-

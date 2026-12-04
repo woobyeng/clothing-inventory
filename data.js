@@ -52,12 +52,11 @@ async function list(db, table, columns, sort, ascending = true, tieBreak = 'id')
   }
 }
 
-export async function load(user) {
+export async function load() {
   const db = await connect();
-  const [stock, orders, addresses, photos] = await Promise.all([
+  const [stock, orders, photos] = await Promise.all([
     list(db, 'stock', '*', 'product'),
     list(db, 'orders', '*,order_items(*)', 'created_at', false),
-    ['owner', 'admin'].includes(user.role) ? list(db, 'addresses', '*', 'recipient') : [],
     list(db, 'product_photos', '*', 'product', true, 'product'),
   ]);
   const paths = photos.flatMap(photo => photo.object_path ? [photo.object_path] : []);
@@ -69,7 +68,7 @@ export async function load(user) {
     photo.product,
     { ...photo, url: urls.get(photo.object_path) },
   ]));
-  return { stock, orders, addresses, photosByProduct };
+  return { stock, orders, photosByProduct };
 }
 
 export async function stock(item, id, expected) {
@@ -77,11 +76,6 @@ export async function stock(item, id, expected) {
   if (!id) return checked(db.from('stock').insert(item));
   const updated = await checked(db.from('stock').update({ quantity: item.quantity }).eq('id', id).eq('quantity', expected).select('id').maybeSingle());
   if (!updated) throw new Error('재고가 변경되었습니다. 재고 탭을 다시 열고 확인해 주세요.');
-}
-
-export async function address(fields) {
-  const db = await connect();
-  return checked(db.from('addresses').insert(fields));
 }
 
 export async function submit(id, fields, lines) {
