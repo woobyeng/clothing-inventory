@@ -115,3 +115,45 @@ export async function savePhoto(product, file) {
     product, object_path: path, sample_sheet: null, sample_slot: null,
   }));
 }
+
+async function compatiblePhoto(file) {
+  const supported = ['image/jpeg', 'image/png', 'image/webp'];
+  if (supported.includes(file.type) && file.size <= 5 * 1024 * 1024) return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (jpeg && jpeg.size <= 5 * 1024 * 1024) return jpeg;
+  } catch {
+    throw new Error('이 사진을 열 수 없습니다. JPG, PNG 또는 WebP 사진을 선택해 주세요.');
+  } finally {
+    bitmap?.close();
+  }
+  throw new Error('사진을 5MB 이하로 줄여 다시 선택해 주세요.');
+}
+
+export async function registerStock(item, file) {
+  const db = await connect();
+  let photoPath = null;
+  if (file) {
+    const existing = await checked(db.from('stock').select('id').eq('product', item.product).eq('size', item.size).maybeSingle());
+    if (existing) throw new Error('이미 등록된 상품과 사이즈입니다. 재고 탭에서 수량을 수정해 주세요.');
+    const photo = await compatiblePhoto(file);
+    const digest = await crypto.subtle.digest('SHA-256', await photo.arrayBuffer());
+    photoPath = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    await checked(db.storage.from('product-photos').upload(photoPath, photo, {
+      upsert: true, contentType: photo.type, cacheControl: '3600',
+    }));
+  }
+  return checked(db.rpc('register_stock', {
+    p_product: item.product, p_size: item.size, p_quantity: item.quantity, p_photo_path: photoPath,
+  }));
+}

@@ -2,12 +2,12 @@ import * as api from './data.js';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
-const tabs = { stock: '재고', orders: '배송 요청', addresses: '배송지' };
+const tabs = { stock: '재고', register: '재고 등록', orders: '배송 요청', addresses: '배송지' };
 const statuses = { pending: '배송 대기', shipped: '발송 완료', cancelled: '취소' };
 const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'medium', timeStyle: 'short' });
 const cart = new Map();
 const selected = new Set();
-let user, data, requestId, busy;
+let user, data, requestId, busy, previewUrl;
 let tab = 'stock', filter = 'all', search = '', shipping = {};
 const admin = () => ['owner', 'admin'].includes(user?.role);
 const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
@@ -61,11 +61,61 @@ function photoForm() {
       <button class="primary">사진 저장</button>
     </form></details>`;
 }
+function registrationView() {
+  return `<h1>재고 등록</h1><section class="panel registration-panel">
+    <form data-form="stock">
+      ${field('상품명', 'product', 'required maxlength="100"')}
+      <div class="registration-fields">
+        ${field('사이즈', 'size', 'required maxlength="30" placeholder="예: M"')}
+        ${field('재고 수량', 'quantity', 'type="number" min="0" max="1000000" required inputmode="numeric"')}
+      </div>
+      <fieldset class="photo-picker">
+        <legend>상품 사진 <span class="muted">(선택)</span></legend>
+        <div class="actions">
+          <label class="picker-option">
+            <input name="photo" type="file" accept="image/*" data-stock-photo>
+            <span class="desktop-picker">사진 파일 선택</span><span class="mobile-picker">갤러리에서 선택</span>
+          </label>
+          <label class="picker-option mobile-picker">
+            <input name="cameraPhoto" type="file" accept="image/*" capture="environment" data-stock-photo>
+            <span>카메라로 촬영</span>
+          </label>
+        </div>
+        <img id="stock-photo-preview" class="registration-preview" alt="선택한 상품 사진 미리보기" hidden>
+        <p id="stock-photo-name" class="muted details" aria-live="polite"></p>
+      </fieldset>
+      <button class="primary">재고 등록</button>
+    </form></section>${photoForm()}`;
+}
+
+function clearPreview() {
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  previewUrl = undefined;
+}
+
+function previewPhoto(input) {
+  const file = input.files[0];
+  const image = $('#stock-photo-preview');
+  const caption = $('#stock-photo-name');
+  if (!file && input.form.querySelector('input[data-stock-photo]:not([name="' + input.name + '"])').files.length) return;
+  clearPreview();
+  image.hidden = true;
+  image.removeAttribute('src');
+  caption.textContent = '';
+  if (!file) return;
+  for (const other of input.form.querySelectorAll('[data-stock-photo]')) {
+    if (other !== input) other.value = '';
+  }
+  previewUrl = URL.createObjectURL(file);
+  image.src = previewUrl;
+  image.hidden = false;
+  image.onerror = () => { image.hidden = true; };
+  caption.textContent = file.name;
+}
+
 function stockView() {
   const rows = data.stock.filter(row => (row.product + ' ' + row.size).toLowerCase().includes(search.toLowerCase()));
-  return `<h1>재고</h1>${admin() ? `<section class="panel"><h2>재고 등록</h2><form data-form="stock" class="row-form">
-    ${field('상품명','product','required maxlength="100"')}${field('사이즈','size','required maxlength="30"')}
-    ${field('재고 수량','quantity','type="number" min="0" max="1000000" required')}<button class="primary">등록</button></form></section>${photoForm()}` : ''}
+  return `<h1>재고</h1>
     ${!admin() && cart.size ? `<p class="cart-shortcut"><a href="#request-form">배송 요청으로 이동 (${cart.size}개 항목)</a></p>` : ''}<div class="${admin() ? '' : 'grid'}"><section class="panel">
     <form class="actions" data-form="search">${field('상품 검색','search','type="search"',search)}<button>검색</button></form>
     <div class="table-wrap"><table><thead><tr><th>상품</th><th>사이즈</th><th>재고</th><th>${admin() ? '수정' : '선택'}</th></tr></thead><tbody>
@@ -91,10 +141,11 @@ function addressesView() {
     <section class="panel"><h2>배송지 등록</h2><form data-form="address">${addressFields()}<button class="primary">등록</button></form></section></div>`;
 }
 function render() {
+  clearPreview();
   $('#account').innerHTML = user ? `${user.role === 'owner' ? '총관리자' : admin() ? '관리자' : '직원'} <button data-logout>로그아웃</button>` : '';
-  $('#nav').innerHTML = user ? Object.entries(tabs).filter(([key]) => key !== 'addresses' || admin()).map(([key,label]) =>
+  $('#nav').innerHTML = user ? Object.entries(tabs).filter(([key]) => ['stock', 'orders'].includes(key) || admin()).map(([key,label]) =>
     `<button data-tab="${key}" ${tab === key ? 'aria-current="page"' : ''}>${label}</button>`).join('') : '';
-  view.innerHTML = user ? data ? {stock:stockView,orders:ordersView,addresses:addressesView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
+  view.innerHTML = user ? data ? {stock:stockView,register:registrationView,orders:ordersView,addresses:addressesView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
 }
 function notify(text = '', error = false) {
   const message = $('#message');
@@ -121,6 +172,7 @@ document.addEventListener('input', event => {
 });
 document.addEventListener('change', event => {
   const input = event.target;
+  if (input.hasAttribute('data-stock-photo')) previewPhoto(input);
   if (input.dataset.qty && input.value && input.validity.valid) cart.set(input.dataset.qty, Number(input.value));
   if (input.id === 'filter') {
     filter = input.value;
@@ -170,7 +222,14 @@ document.addEventListener('click', event => {
 const forms = {
   async login(fields) { user = await api.login(fields.email, fields.password); render(); await refresh(); },
   search(fields) { search = fields.search; render(); $('#view [name="search"]').focus(); },
-  async stock(fields) { await api.stock({...fields,quantity:Number(fields.quantity)}); await refresh(); notify('재고를 등록했습니다.'); },
+  async stock(fields) {
+    const photo = [fields.photo, fields.cameraPhoto].find(file => file?.size > 0);
+    await api.registerStock({ product: fields.product, size: fields.size, quantity: Number(fields.quantity) }, photo);
+    search = fields.product;
+    tab = 'stock';
+    await refresh();
+    notify('재고를 등록했습니다.');
+  },
   async photo(fields) { await api.savePhoto(fields.product, fields.photo); await refresh(); notify('상품 사진을 저장했습니다.'); },
   async address(fields) { await api.address(fields); await refresh(); notify('배송지를 등록했습니다.'); },
   async submit(fields) {
