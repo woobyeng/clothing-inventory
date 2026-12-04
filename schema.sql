@@ -1,6 +1,7 @@
 begin;
-create table public.staff (id uuid primary key references auth.users, role text not null check(role in ('admin','customer')));
+create table public.staff (id uuid primary key references auth.users, role text not null check(role in ('owner','admin','customer')));
 create unique index one_admin on public.staff(role) where role='admin';
+create unique index one_owner on public.staff(role) where role='owner';
 create table public.stock (
  id uuid primary key default gen_random_uuid(), product text not null check(length(trim(product)) between 1 and 100),
  size text not null check(length(trim(size)) between 1 and 30), quantity integer not null check(quantity>=0), unique(product,size)
@@ -32,11 +33,11 @@ grant insert on public.stock,public.addresses to authenticated;
 grant update(quantity) on public.stock to authenticated;
 create policy read_staff on public.staff for select to authenticated using(id=(select auth.uid()));
 create policy read_stock on public.stock for select to authenticated using(exists(select 1 from public.staff));
-create policy add_stock on public.stock for insert to authenticated with check(exists(select 1 from public.staff where role='admin'));
-create policy update_stock on public.stock for update to authenticated using(exists(select 1 from public.staff where role='admin'));
-create policy read_addresses on public.addresses for select to authenticated using(exists(select 1 from public.staff where role='admin'));
-create policy add_address on public.addresses for insert to authenticated with check(exists(select 1 from public.staff where role='admin'));
-create policy read_orders on public.orders for select to authenticated using(exists(select 1 from public.staff where role='admin' or id=owner));
+create policy add_stock on public.stock for insert to authenticated with check(exists(select 1 from public.staff where role in ('owner','admin')));
+create policy update_stock on public.stock for update to authenticated using(exists(select 1 from public.staff where role in ('owner','admin')));
+create policy read_addresses on public.addresses for select to authenticated using(exists(select 1 from public.staff where role in ('owner','admin')));
+create policy add_address on public.addresses for insert to authenticated with check(exists(select 1 from public.staff where role in ('owner','admin')));
+create policy read_orders on public.orders for select to authenticated using(exists(select 1 from public.staff where role in ('owner','admin') or id=owner));
 create policy read_items on public.order_items for select to authenticated using(exists(select 1 from public.orders where id=order_id));
 
 create function public.submit_order(request_id uuid, recipient_name text, contact text, delivery_address text, lines jsonb)
@@ -75,7 +76,7 @@ returns integer language plpgsql security definer set search_path='' as $$
 declare
  changed uuid[];
 begin
- if not exists(select 1 from public.staff where id=auth.uid() and role='admin') then raise exception '관리자 권한이 필요합니다.'; end if;
+ if not exists(select 1 from public.staff where id=auth.uid() and role in ('owner','admin')) then raise exception '관리자 권한이 필요합니다.'; end if;
  if next_status is null or next_status not in ('shipped','cancelled') then raise exception '배송 상태를 확인해 주세요.'; end if;
  perform id from public.orders where id=any(order_ids) order by id for update;
  with updates as (
@@ -94,3 +95,4 @@ $$;
 revoke all on function public.submit_order(uuid,text,text,text,jsonb), public.finish_orders(uuid[],text) from public,anon,authenticated;
 grant execute on function public.submit_order(uuid,text,text,text,jsonb), public.finish_orders(uuid[],text) to authenticated;
 commit;
+

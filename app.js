@@ -9,7 +9,7 @@ const cart = new Map();
 const selected = new Set();
 let user, data, requestId, busy;
 let tab = 'stock', filter = 'all', search = '', shipping = {};
-const admin = () => user?.role === 'admin';
+const admin = () => ['owner', 'admin'].includes(user?.role);
 const safe = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const values = form => Object.fromEntries(new FormData(form));
 
@@ -24,8 +24,8 @@ function addressFields(address = {}) {
 const addressText = row => `<div class="details">${safe(row.phone)} · ${safe(row.address)}</div>`;
 
 function signInView() {
-  return `<section class="panel login"><h1>로그인</h1>${api.demo
-    ? '<p>샘플 체험입니다. 실제 배송 정보는 입력하지 마세요.</p><div class="actions"><button class="primary" data-demo="admin">관리자 체험</button><button data-demo="customer">고객 체험</button></div>'
+  return `<section class="panel login"><h1>로그인</h1>${!api.configured
+    ? '<p>로그인하려면 Supabase 연결을 완료해 주세요.</p>'
     : `<form data-form="login">${field('이메일','email','type="email" required autocomplete="username"')}${field('비밀번호','password','type="password" required autocomplete="current-password"')}<button class="primary">로그인</button></form>`}</section>`;
 }
 function cartView() {
@@ -68,7 +68,7 @@ function addressesView() {
     <section class="panel"><h2>배송지 등록</h2><form data-form="address">${addressFields()}<button class="primary">등록</button></form></section></div>`;
 }
 function render() {
-  $('#account').innerHTML = user ? `${api.demo ? '체험 · ' : ''}${admin() ? '관리자' : '고객'} <button data-logout>로그아웃</button>` : '';
+  $('#account').innerHTML = user ? `${user.role === 'owner' ? '총관리자' : admin() ? '관리자' : '직원'} <button data-logout>로그아웃</button>` : '';
   $('#nav').innerHTML = user ? Object.entries(tabs).filter(([key]) => key !== 'addresses' || admin()).map(([key,label]) =>
     `<button data-tab="${key}" ${tab === key ? 'aria-current="page"' : ''}>${label}</button>`).join('') : '';
   view.innerHTML = user ? data ? {stock:stockView,orders:ordersView,addresses:addressesView}[tab]() : '<p>데이터를 불러오는 중입니다.</p>' : signInView();
@@ -112,7 +112,6 @@ document.addEventListener('change', event => {
   }
 });
 const actions = {
-  async demo(role) { user = {id:role,role}; render(); await refresh(); },
   async logout() {
     await api.logout();
     user = data = requestId = undefined;
@@ -155,7 +154,7 @@ const forms = {
     if (quantities.some(input => !input.reportValidity() || !input.value)) throw new Error('배송 수량을 확인해 주세요.');
     const lines = quantities.map(input => ({id:input.dataset.qty,qty:Number(input.value)}));
     requestId ??= crypto.randomUUID();
-    await api.submit(user, requestId, fields, lines);
+    await api.submit(requestId, fields, lines);
     requestId = undefined; shipping = {}; cart.clear();
     tab = 'orders'; filter = 'all';
     await refresh();
@@ -179,5 +178,8 @@ document.addEventListener('submit', event => {
 
 render();
 void run(async () => { user = await api.restore(); if (user) { render(); await refresh(); } });
+
+
+
 
 
